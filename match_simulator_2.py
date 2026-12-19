@@ -1,0 +1,321 @@
+import math
+import random
+import traceback
+
+DEFAULT_TEAM_A = "Portugal"
+DEFAULT_TEAM_B = "Spain"
+
+CUSTOM_RATING_A = 200
+CUSTOM_RATING_B = 200
+DEFAULT_AGGRESSION = 50
+
+MATCHES_TO_SIMULATE = 1
+NEUTRAL_VENUE = False
+
+BASE_GOALS_PER_TEAM = 1.15
+STAR_ADVANTAGE = 0.28
+MAX_BLOWOUT_CAP = 8
+HOME_FIELD_BOOST = 0.20
+UPSET_FLOOR = 0.35
+
+RED_CARD_STAR_PENALTY = 1.5
+BLOWOUT_MIN_GAP = 3.0
+BLOWOUT_BONUS_MIN = 1
+BLOWOUT_BONUS_MAX = 5
+
+# Format: "Team": (Rating, Hidden Aggression 0-100)
+TEAM_LIST = {
+    "Sussex": (255, 65),
+    "Franklin": (250, 70),
+    "Wantage": (210, 60),
+    "Sparta": (205, 55),
+    "Vernon": (190, 75),
+    "Ogdensburg": (188, 65),
+    "Newton": (175, 60),
+    "Hopatcong": (160, 70),
+    "Mid-D2": (150, 50),
+    "Wallpack Ctr": (50, 40),
+    "France": (257, 45),
+    "Portugal": (254, 55),
+    "Spain": (254, 40),
+    "England": (254, 45),
+    "Brazil": (252, 50),
+    "Germany": (250, 45),
+    "Italy": (248, 60),
+    "Argentina": (246, 80),
+    "Netherlands": (246, 60),
+    "Belgium": (242, 45),
+    "Sweden": (238, 50),
+    "Turkey": (237, 75),
+    "Turkiye": (237, 75),
+    "Croatia": (236, 65),
+    "Morocco": (236, 65),
+    "Norway": (236, 45),
+    "Colombia": (236, 75),
+    "Ivory Coast": (236, 65),
+    "Senegal": (236, 65),
+    "Uruguay": (236, 85),
+    "Denmark": (235, 45),
+    "Poland": (235, 60),
+    "Austria": (234, 55),
+    "USA": (233, 55),
+    "United States": (233, 55),
+    "Japan": (232, 30),
+    "Switzerland": (232, 50),
+    "Ukraine": (231, 60),
+    "Scotland": (229, 70),
+    "Czechia": (228, 60),
+    "Mexico": (228, 70),
+    "Algeria": (227, 70),
+    "Ecuador": (227, 65),
+    "South Korea": (227, 45),
+    "Korea Republic": (227, 45),
+    "Ghana": (226, 65),
+    "Canada": (225, 50),
+    "Hungary": (225, 65),
+    "Paraguay": (225, 75),
+    "DR Congo": (224, 65),
+    "Wales": (224, 65),
+    "Bosnia": (221, 70),
+    "Egypt": (221, 60),
+    "Ireland": (220, 65),
+    "Saudi Arabia": (219, 55),
+    "Iran": (217, 65),
+    "Romania": (216, 60),
+    "Tunisia": (214, 65),
+    "New Zealand": (212, 45),
+    "Iceland": (210, 55),
+    "Cape Verde": (209, 55),
+    "Panama": (209, 75),
+    "South Africa": (209, 55),
+    "Australia": (208, 60),
+    "Finland": (208, 40),
+    "Haiti": (208, 60),
+    "Uzbekistan": (208, 55),
+    "Northern Ireland": (206, 65),
+    "Qatar": (205, 50),
+    "Curacao": (204, 55),
+    "Indonesia": (201, 60),
+    "Jordan": (199, 60),
+    "Iraq": (193, 70),
+}
+
+HIDDEN_TEAMS = {
+    "sussex", "franklin", "wantage", "sparta", "vernon",
+    "ogdensburg", "newton", "hopatcong", "mid-d2", "wallpack ctr"
+}
+
+WORLD_CUP_48 = [
+    "France", "Portugal", "Spain", "England", "Brazil", "Germany",
+    "Italy", "Argentina", "Netherlands", "Belgium", "Sweden", "Turkey",
+    "Croatia", "Morocco", "Norway", "Colombia", "Ivory Coast", "Senegal",
+    "Uruguay", "Denmark", "Poland", "Austria", "USA", "Japan",
+    "Switzerland", "Ukraine", "Scotland", "Czechia", "Mexico", "Algeria",
+    "Ecuador", "South Korea", "Ghana", "Canada", "Hungary", "Paraguay",
+    "DR Congo", "Wales", "Bosnia", "Egypt", "Saudi Arabia", "Iran",
+    "Tunisia", "New Zealand", "Panama", "South Africa", "Australia", "Uzbekistan"
+]
+
+
+def get_team_data(name, fallback_rating):
+    lookup = {k.lower(): v for k, v in TEAM_LIST.items()}
+    return lookup.get(name.strip().lower(), (fallback_rating, DEFAULT_AGGRESSION))
+
+
+def rating_to_stars(r):
+    if r >= 248:
+        return 10.5
+    return max(0.5, 0.5 + 0.5 * math.floor((r - 48) / 10.0))
+
+
+def format_star_display(stars):
+    return "10+" if stars >= 10.5 else f"{stars:.1f}*"
+
+
+def check_and_warn(name):
+    lookup = {k.lower() for k in TEAM_LIST}
+    if name.strip().lower() not in lookup:
+        print(f'"{name}" is not on the list')
+        public_teams = [
+            f"{k} ({format_star_display(rating_to_stars(v[0]))})"
+            for k, v in TEAM_LIST.items()
+            if k.lower() not in HIDDEN_TEAMS
+        ]
+        print("Available teams:", ", ".join(public_teams))
+
+
+def _poisson_goals(expected_goals):
+    limit = math.exp(-expected_goals)
+    goals = 0
+    p = 1.0
+    while True:
+        goals += 1
+        p *= random.random()
+        if p <= limit:
+            break
+    return min(goals - 1, MAX_BLOWOUT_CAP)
+
+
+def sim_match(star_home, star_away, agg_home=50, agg_away=50, is_neutral=False):
+    red_home = random.random() < ((agg_home * 0.05) / 100.0)
+    red_away = random.random() < ((agg_away * 0.05) / 100.0)
+    eff_home = max(0.5, star_home - (RED_CARD_STAR_PENALTY if red_home else 0.0))
+    eff_away = max(0.5, star_away - (RED_CARD_STAR_PENALTY if red_away else 0.0))
+    gap = eff_home - eff_away
+    home_bonus = 0.0 if is_neutral else HOME_FIELD_BOOST
+    xg_home = max(UPSET_FLOOR, BASE_GOALS_PER_TEAM + (gap * STAR_ADVANTAGE) + home_bonus)
+    xg_away = max(UPSET_FLOOR, BASE_GOALS_PER_TEAM - (gap * STAR_ADVANTAGE))
+    goals_home = _poisson_goals(xg_home)
+    goals_away = _poisson_goals(xg_away)
+    if gap >= BLOWOUT_MIN_GAP and random.random() < ((agg_home * 0.05) / 100.0):
+        goals_home += random.randint(BLOWOUT_BONUS_MIN, BLOWOUT_BONUS_MAX)
+    elif -gap >= BLOWOUT_MIN_GAP and random.random() < ((agg_away * 0.05) / 100.0):
+        goals_away += random.randint(BLOWOUT_BONUS_MIN, BLOWOUT_BONUS_MAX)
+    return (goals_home, goals_away, red_home, red_away)
+
+
+def sim_knockout_match(team_home, team_away):
+    r_h, agg_h = get_team_data(team_home, CUSTOM_RATING_A)
+    r_a, agg_a = get_team_data(team_away, CUSTOM_RATING_B)
+    s_h = rating_to_stars(r_h)
+    s_a = rating_to_stars(r_a)
+    g_h, g_a, red_h, red_a = sim_match(s_h, s_a, agg_h, agg_a, is_neutral=True)
+    note = ""
+    if g_h == g_a:
+        eff_h = max(0.5, s_h - (RED_CARD_STAR_PENALTY if red_h else 0.0))
+        eff_a = max(0.5, s_a - (RED_CARD_STAR_PENALTY if red_a else 0.0))
+        gap = eff_h - eff_a
+        g_h += _poisson_goals(max(0.12, (BASE_GOALS_PER_TEAM + gap * STAR_ADVANTAGE) * 0.33))
+        g_a += _poisson_goals(max(0.12, (BASE_GOALS_PER_TEAM - gap * STAR_ADVANTAGE) * 0.33))
+        note = " (AET)"
+    if g_h == g_a:
+        pen_h = sum(1 for _ in range(5) if random.random() < 0.75)
+        pen_a = sum(1 for _ in range(5) if random.random() < 0.75)
+        while pen_h == pen_a:
+            if random.random() < 0.75:
+                pen_h += 1
+            if random.random() < 0.75:
+                pen_a += 1
+        winner = team_home if pen_h > pen_a else team_away
+        note = f" (PENS {pen_h}-{pen_a})"
+    else:
+        winner = team_home if g_h > g_a else team_away
+    reds = []
+    if red_h:
+        reds.append(f"Red card to {team_home}")
+    if red_a:
+        reds.append(f"Red card to {team_away}")
+    red_tag = f" [{' | '.join(reds)}]" if reds else ""
+    print(f"  {team_home} ({format_star_display(s_h)}) {g_h} - {g_a} {team_away} ({format_star_display(s_a)}){note}{red_tag} -> {winner} advances")
+    return winner
+
+
+def run_world_cup():
+    print("\n=== 48-TEAM WORLD CUP SIMULATOR ===")
+    seeded = sorted(WORLD_CUP_48, key=lambda t: get_team_data(t, 200)[0], reverse=True)
+    pots = [seeded[i * 12:(i + 1) * 12] for i in range(4)]
+    for pot in pots:
+        random.shuffle(pot)
+    group_names = [chr(ord("A") + i) for i in range(12)]
+    groups = {g: [pots[p][i] for p in range(4)] for i, g in enumerate(group_names)}
+    standings = {t: {"pts": 0, "gf": 0, "ga": 0} for t in WORLD_CUP_48}
+    input("\nPress [Enter] to simulate Group Stage...")
+    group_winners, runners_up, third_place = [], [], []
+    for g_name in group_names:
+        teams = groups[g_name]
+        print(f"\n--- GROUP {g_name} ---")
+        for i, j in [(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2)]:
+            t1, t2 = teams[i], teams[j]
+            r1, agg1 = get_team_data(t1, 200)
+            r2, agg2 = get_team_data(t2, 200)
+            g1, g2, red1, red2 = sim_match(rating_to_stars(r1), rating_to_stars(r2), agg1, agg2, is_neutral=True)
+            standings[t1]["gf"] += g1
+            standings[t1]["ga"] += g2
+            standings[t2]["gf"] += g2
+            standings[t2]["ga"] += g1
+            if g1 > g2:
+                standings[t1]["pts"] += 3
+            elif g2 > g1:
+                standings[t2]["pts"] += 3
+            else:
+                standings[t1]["pts"] += 1
+                standings[t2]["pts"] += 1
+            reds = [f"Red card to {t}" for t, r in ((t1, red1), (t2, red2)) if r]
+            red_tag = f" [{' | '.join(reds)}]" if reds else ""
+            print(f"  {t1} {g1} - {g2} {t2}{red_tag}")
+        ranked = sorted(teams, key=lambda t: (standings[t]["pts"], standings[t]["gf"] - standings[t]["ga"], standings[t]["gf"]), reverse=True)
+        print("  Standings: " + " | ".join(f"{idx+1}. {t} ({standings[t]['pts']}pts, GD {standings[t]['gf']-standings[t]['ga']:+d})" for idx, t in enumerate(ranked)))
+        group_winners.append(ranked[0])
+        runners_up.append(ranked[1])
+        third_place.append(ranked[2])
+    best_thirds = sorted(third_place, key=lambda t: (standings[t]["pts"], standings[t]["gf"] - standings[t]["ga"], standings[t]["gf"]), reverse=True)[:8]
+    current_round = group_winners + runners_up + best_thirds
+    random.shuffle(current_round)
+    for round_name, match_count in [("ROUND OF 32", 16), ("ROUND OF 16", 8), ("QUARTERFINALS", 4), ("SEMIFINALS", 2), ("WORLD CUP FINAL", 1)]:
+        input(f"\nPress [Enter] to simulate {round_name}...")
+        print(f"\n=== {round_name} ===")
+        current_round = [sim_knockout_match(current_round[m * 2], current_round[m * 2 + 1]) for m in range(match_count)]
+    champ = current_round[0]
+    champ_stars = format_star_display(rating_to_stars(get_team_data(champ, 200)[0]))
+    print(f"\n=== WORLD CUP CHAMPION: {champ.upper()} ({champ_stars}) ===\n")
+
+
+def main():
+    team_a = DEFAULT_TEAM_A
+    team_b = DEFAULT_TEAM_B
+    print("=== CUSTOM MATCH SIMULATOR ===")
+
+    while True:
+        rating_a, agg_a = get_team_data(team_a, CUSTOM_RATING_A)
+        rating_b, agg_b = get_team_data(team_b, CUSTOM_RATING_B)
+        star_a, star_b = rating_to_stars(rating_a), rating_to_stars(rating_b)
+        disp_a, disp_b = format_star_display(star_a), format_star_display(star_b)
+        print()
+        for _ in range(MATCHES_TO_SIMULATE):
+            score_a, score_b, red_a, red_b = sim_match(star_a, star_b, agg_home=agg_a, agg_away=agg_b, is_neutral=NEUTRAL_VENUE)
+            if red_a:
+                print(f"Red card to {team_a}")
+            if red_b:
+                print(f"Red card to {team_b}")
+            print(f"{team_a} ({disp_a}) {score_a} - {score_b} {team_b} ({disp_b})")
+        while True:
+            print("\n[Enter] Simulate again | [C] Change teams | [X] Custom team | [W] World Cup | [Q] Quit")
+            choice = input("> ").strip().lower()
+            if choice == "x":
+                custom_name = input("Enter custom team name: ").strip()
+                if not custom_name:
+                    print("Cancelled — name cannot be empty.")
+                else:
+                    raw = input("Enter rating (3-digit like 235, or stars like 9.0): ").strip()
+                    try:
+                        val = float(raw)
+                        custom_rating = (248 if val >= 10.5 else int(round(48 + ((val - 0.5) / 0.5) * 10))) if val <= 15.0 else int(round(val))
+                        raw_agg = input(f"Enter aggression 0-100 (or Enter for {DEFAULT_AGGRESSION}): ").strip()
+                        custom_agg = DEFAULT_AGGRESSION if not raw_agg else max(0, min(100, int(round(float(raw_agg)))))
+                        TEAM_LIST[custom_name] = (custom_rating, custom_agg)
+                        print(f"Saved {custom_name}: {custom_rating} ({format_star_display(rating_to_stars(custom_rating))}) — select it with [C]")
+                    except ValueError:
+                        print("Invalid input — custom team not saved.")
+            elif choice == "w":
+                run_world_cup()
+            else:
+                break
+        if choice == "q":
+            break
+        elif choice == "c":
+            new_a = input("Enter Team A name: ").strip()
+            new_b = input("Enter Team B name: ").strip()
+            if new_a:
+                check_and_warn(new_a)
+                team_a = new_a
+            if new_b:
+                check_and_warn(new_b)
+                team_b = new_b
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        input("\nPress Enter to close...")
