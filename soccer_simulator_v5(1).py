@@ -37,7 +37,7 @@ TEAM_LIST = {
     "Mid-D2": (150, 50),
     "Wallpack Ctr": (50, 40),
 
-    # Secret 11.0 Boss Tier (254+, displays as 10+)
+    # 11.0 Tier (254+, displays as 10+)
     "Spain": (258, 40),
     "France": (257, 45),
     "England": (255, 45),
@@ -58,8 +58,8 @@ TEAM_LIST = {
     "Switzerland": (239, 50),
     "Norway": (239, 45),
     "Uruguay": (238, 85),
-    "Japan": (238, 30),
-    "Senegal": (238, 65),
+    "Japan": (235, 30),
+    "Senegal": (234, 65),
 
     # 9.5* Upper-Mid Tier (228-237)
     "Denmark": (237, 45),
@@ -68,7 +68,7 @@ TEAM_LIST = {
     "Austria": (236, 55),
     "Turkey": (236, 75),
     "Turkiye": (236, 75),
-    "Mexico": (235, 70),
+    "Mexico": (239, 70),
     "Sweden": (235, 50),
     "Ecuador": (234, 65),
     "Poland": (233, 60),
